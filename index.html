@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>전자기 유도 시뮬레이터</title>
+<style>
+:root{--bg:#f3f5f9;--card:#fff;--cv:#fbfcfe;--tx:#1b1f27;--mut:#667085;--bd:#d9dde5;--coil:#b7791f;--N:#e5484d;--S:#3b6fe0;--fl:#5b6577;--cur:#d97706;--ind:#16a34a;--acc:#3b6fe0}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1117;--card:#181c24;--cv:#11151c;--tx:#e8ebf1;--mut:#9aa3b2;--bd:#2c3340;--coil:#e0a43c;--N:#f0646a;--S:#6a96f5;--fl:#8d97aa;--cur:#fbbf24;--ind:#4ade80;--acc:#6a96f5}}
+:root[data-theme="dark"]{--bg:#0e1117;--card:#181c24;--cv:#11151c;--tx:#e8ebf1;--mut:#9aa3b2;--bd:#2c3340;--coil:#e0a43c;--N:#f0646a;--S:#6a96f5;--fl:#8d97aa;--cur:#fbbf24;--ind:#4ade80;--acc:#6a96f5}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif}
+main{max-width:720px;margin:0 auto;padding:12px}
+h1{font-size:19px;margin:4px 0 2px}.sub{color:var(--mut);font-size:13px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:10px;margin-bottom:10px}
+canvas{display:block;width:100%;border-radius:10px;background:var(--cv)}
+#cv{touch-action:none;cursor:grab}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+button{font:inherit;font-size:13px;padding:7px 10px;border-radius:9px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+label{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
+label span:first-child{width:78px;color:var(--mut)}label input{flex:1}label b{width:44px;text-align:right}
+#dDir{font-weight:700;font-size:16px;padding:8px 10px;border-radius:10px;background:var(--bg);margin-bottom:8px}
+dl{margin:0;display:grid;grid-template-columns:84px 1fr;gap:5px 8px;font-size:13.5px}
+dt{color:var(--mut)}dd{margin:0}
+.hint{font-size:12px;color:var(--mut);margin:6px 2px 0}
+</style></head><body><main>
+<h1>🧲 전자기 유도 시뮬레이터</h1>
+<p class="sub">코일은 가운데 고정 · 자석을 끌어 움직이고, 파란 동그라미를 끌어 360° 돌려 보세요.</p>
+<div class="card"><canvas id="cv"></canvas>
+<p class="hint">자석을 드래그하면 이동, 자석 위쪽의 ○ 손잡이를 드래그하면 회전, 빈 곳을 터치하면 자석이 그 위치로 이동합니다.</p></div>
+<div class="card">
+<div class="row"><button data-a="0">N극 ↑</button><button data-a="90">N극 →</button><button data-a="180">N극 ↓</button><button data-a="270">N극 ←</button></div>
+<div class="row"><button id="bV">자동 상하 왕복</button><button id="bS">자동 회전</button><button id="bF" class="on">자기력선</button><button id="bR">초기화</button></div>
+<label><span>각도</span><input id="ang" type="range" min="0" max="359" value="180"><b id="angv">180°</b></label>
+<label><span>코일 감은 수</span><input id="nn" type="range" min="10" max="200" step="10" value="60"><b id="nv">60</b></label>
+<label><span>자석 세기</span><input id="ss" type="range" min="0.5" max="3" step="0.1" value="1"><b id="sv">1.0</b></label>
+</div>
+<div class="card"><canvas id="ci"></canvas><canvas id="ch" style="margin-top:8px"></canvas>
+<p class="hint">위: 회로와 검류계(화살표 = 전류 방향) · 아래: 자속 Φ(파랑)와 전류 I(주황)의 시간 변화</p></div>
+<div class="card"><div id="dDir">-</div><dl>
+<dt>자속 Φ</dt><dd id="dPhi">-</dd>
+<dt>전류 I</dt><dd id="dI">-</dd>
+<dt>도선 경로</dt><dd id="dWire">-</dd>
+<dt>코일 안</dt><dd id="dCoil">-</dd>
+<dt>유도 자기장</dt><dd id="dInd">-</dd>
+<dt>이유(렌츠)</dt><dd id="dLenz">-</dd></dl>
+<p class="hint">자기장은 막대자석을 두 극(±)으로 보고 그린 근사이며, 자속·전류는 코일 축(위쪽)을 + 로 한 정성적 모델입니다.</p></div>
+</main>
+<script>
+const q=id=>document.getElementById(id),PI=Math.PI;
+const cv=q('cv'),g=cv.getContext('2d'),ci=q('ci'),h=ci.getContext('2d'),ch=q('ch'),k=ch.getContext('2d');
+let W,H,A,W2,dpr,C={};
+const mag={x:0,y:0,th:PI,L:0,Wm:0};
+let N=60,S=1,showF=true,autoV=false,autoS=false,drag=null,prevPhi=null,emfS=0,I=0,needle=0,nvel=0,phiV=0,offs=0,tAuto=0,dPhiSign=0;
+const hist=[];
+function theme(){const s=getComputedStyle(document.documentElement);['cv','tx','mut','bd','coil','N','S','fl','cur','ind'].forEach(n=>C[n]=s.getPropertyValue('--'+n).trim())}
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',theme);
+function size(c,w,hh){c.width=w*dpr;c.height=hh*dpr;c.style.height=hh+'px';c.getContext('2d').setTransform(dpr,0,0,dpr,0,0)}
+function clampMag(){mag.x=Math.max(16,Math.min(W-16,mag.x));mag.y=Math.max(16,Math.min(H-16,mag.y))}
+function reset(){mag.x=W/2;mag.y=H/2-A*2.8;mag.th=PI;prevPhi=null;emfS=0;syncAng()}
+function fit(){dpr=devicePixelRatio||1;const w=cv.parentElement.clientWidth-20;W=w;H=Math.round(Math.max(300,Math.min(innerHeight*.55,w*1.15)));
+size(cv,W,H);W2=w;size(ci,W2,200);size(ch,W2,100);A=Math.min(W,H)*.13;mag.L=A*1.9;mag.Wm=A*.55;
+if(!mag.x)reset();else clampMag();theme()}
+function syncAng(){const d=Math.round(mag.th*180/PI)%360;q('ang').value=d;q('angv').textContent=d+'°'}
+function phi(){const x=(mag.x-W/2)/A,y=-(mag.y-H/2)/A,R2=1+x*x+y*y,R5=Math.pow(R2,2.5);
+const By=(2*y*y-x*x+2)/(2*R5),Bx=3*x*y/(2*R5);return N*S*(Math.sin(mag.th)*Bx+Math.cos(mag.th)*By)}
+function tri(c,x,y,a,s,col){c.save();c.translate(x,y);c.rotate(a);c.fillStyle=col;c.beginPath();c.moveTo(s,0);c.lineTo(-s*.7,-s*.65);c.lineTo(-s*.7,s*.65);c.closePath();c.fill();c.restore()}
+function fieldLines(){const dx=Math.sin(mag.th),dy=-Math.cos(mag.th),L=mag.L/2;
+const pN={x:mag.x+dx*L,y:mag.y+dy*L},pS={x:mag.x-dx*L,y:mag.y-dy*L};
+const B=(x,y)=>{let bx=0,by=0;for(const[p,s]of[[pN,1],[pS,-1]]){const rx=x-p.x,ry=y-p.y,d2=rx*rx+ry*ry+16,d3=d2*Math.sqrt(d2);bx+=s*rx/d3;by+=s*ry/d3}return[bx,by]};
+g.lineWidth=1.3;g.strokeStyle=C.fl;g.globalAlpha=.6;
+for(let i=0;i<18;i++){const a=i/18*2*PI;let x=pN.x+Math.cos(a)*5,y=pN.y+Math.sin(a)*5;const P=[[x,y]];
+for(let n=0;n<420;n++){const[bx,by]=B(x,y),m=Math.hypot(bx,by)||1;x+=bx/m*5;y+=by/m*5;P.push([x,y]);
+if(Math.hypot(x-pS.x,y-pS.y)<8||x<-40||x>W+40||y<-40||y>H+40)break}
+g.beginPath();P.forEach((p,j)=>j?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();
+if(P.length>8){const j=P.length>>1,a2=Math.atan2(P[j+1][1]-P[j][1],P[j+1][0]-P[j][0]);tri(g,P[j][0],P[j][1],a2,5,C.fl)}}
+g.globalAlpha=1}
+function coil(cx,cy,hh,front){const n=7,p=2*hh/n,s=Math.sign(I)*Math.min(1,Math.abs(I)/.3);g.lineWidth=4;g.lineCap='round';g.strokeStyle=C.coil;
+for(let i=0;i<n;i++){const yy=cy+hh-(i+.5)*p;
+if(front){g.beginPath();g.moveTo(cx-A,yy+.25*p);g.lineTo(cx+A,yy-.25*p);g.stroke();
+if(Math.abs(s)>.05)tri(g,cx,yy,Math.atan2(-.5*p,2*A)+(s<0?PI:0),7,C.cur)}
+else{g.globalAlpha=.4;g.beginPath();g.moveTo(cx+A,yy-.25*p);g.lineTo(cx-A,yy-.75*p);g.stroke();g.globalAlpha=1}}
+if(front){const yb=cy+hh-.25*p,yt=cy-hh-.25*p,x0=cx-A-46;g.strokeStyle=C.mut;g.lineWidth=3;
+g.beginPath();g.moveTo(cx-A,yb);g.lineTo(x0,yb);g.moveTo(cx-A,yt);g.lineTo(x0,yt);g.stroke();
+if(Math.abs(s)>.05){tri(g,cx-A-24,yb,s<0?PI:0,7,C.cur);tri(g,cx-A-24,yt,s<0?0:PI,7,C.cur)}
+g.fillStyle=C.tx;g.font='bold 13px sans-serif';g.textAlign='right';g.textBaseline='middle';g.fillText('A',x0-4,yt);g.fillText('B',x0-4,yb)}}
+function magnet(){g.save();g.translate(mag.x,mag.y);g.rotate(mag.th);const L=mag.L,w=mag.Wm;
+g.fillStyle=C.N;g.fillRect(-w/2,-L/2,w,L/2);g.fillStyle=C.S;g.fillRect(-w/2,0,w,L/2);
+g.strokeStyle=C.tx;g.lineWidth=1.5;g.strokeRect(-w/2,-L/2,w,L);
+g.fillStyle='#fff';g.font='bold '+(w*.55)+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('N',0,-L/4);g.fillText('S',0,L/4);
+g.beginPath();g.moveTo(0,-L/2);g.lineTo(0,-L/2-17);g.strokeStyle=C.mut;g.stroke();
+g.beginPath();g.arc(0,-L/2-24,8,0,7);g.fillStyle=C.cv;g.fill();g.strokeStyle=C.tx;g.stroke();g.restore()}
+function drawMain(){g.fillStyle=C.cv;g.fillRect(0,0,W,H);const cx=W/2,cy=H/2,hh=A*1.1;
+if(showF)fieldLines();coil(cx,cy,hh,false);magnet();coil(cx,cy,hh,true);
+const s=Math.min(1,Math.abs(I)/.3);if(s>.05){const up=I>0,len=18+34*s;g.strokeStyle=C.ind;g.lineWidth=4;g.globalAlpha=.95;
+g.beginPath();g.moveTo(cx,cy+(up?len/2:-len/2));g.lineTo(cx,cy+(up?-len/2:len/2));g.stroke();tri(g,cx,cy+(up?-len/2:len/2),up?-PI/2:PI/2,9,C.ind);
+g.fillStyle=C.ind;g.font='bold 12px sans-serif';g.textAlign='left';g.fillText('유도 B',cx+8,cy+(up?-len/2-6:len/2+8));g.globalAlpha=1}}
+function drawCircuit(dt){const w=W2,L0=64,R0=w-72,T=26,B=174,M=100;h.clearRect(0,0,w,200);
+const seg=[[L0,B,L0,T,-PI/2],[L0,T,R0,T,0],[R0,T,R0,B,PI/2],[R0,B,L0,B,PI]];
+h.strokeStyle=C.mut;h.lineWidth=3;h.beginPath();h.moveTo(L0,B);seg.forEach(s=>h.lineTo(s[2],s[3]));h.stroke();
+const v=Math.tanh(I/1.5)*120;offs+=v*dt;const P=2*(B-T)+2*(R0-L0);
+if(Math.abs(v)>4)for(let i=0;i<P/38;i++){let d=(((offs+i*38)%P)+P)%P;for(const s of seg){const l=Math.abs(s[2]-s[0])+Math.abs(s[3]-s[1]);if(d<=l){const f=d/l;tri(h,s[0]+(s[2]-s[0])*f,s[1]+(s[3]-s[1])*f,s[4]+(v<0?PI:0),8,C.cur);break}d-=l}}
+h.fillStyle=C.cv;h.fillRect(L0-20,46,40,108);h.strokeStyle=C.coil;h.lineWidth=3;
+for(let i=0;i<5;i++){h.beginPath();h.ellipse(L0,60+i*21,17,11,0,0,7);h.stroke()}
+h.fillStyle=C.tx;h.font='13px sans-serif';h.textAlign='left';h.textBaseline='middle';h.fillText('코일',8,M);
+h.beginPath();h.arc(R0,M,46,0,7);h.fillStyle=C.cv;h.fill();h.strokeStyle=C.tx;h.lineWidth=2.5;h.stroke();
+const py=M+24;h.lineWidth=1.5;for(const d of[-60,-30,0,30,60]){const a=d*PI/180;h.beginPath();h.moveTo(R0+Math.sin(a)*34,py-Math.cos(a)*34);h.lineTo(R0+Math.sin(a)*40,py-Math.cos(a)*40);h.stroke()}
+h.strokeStyle=C.cur;h.lineWidth=3;h.lineCap='round';h.beginPath();h.moveTo(R0,py);h.lineTo(R0+Math.sin(needle)*35,py-Math.cos(needle)*35);h.stroke();
+h.fillStyle=C.tx;h.textAlign='center';h.font='bold 13px sans-serif';h.fillText('G',R0,M+36);h.font='11px sans-serif';h.fillText('−',R0-30,M-14);h.fillText('+',R0+30,M-14);
+h.textAlign='left';h.font='bold 13px sans-serif';h.fillText('A',R0+10,T+14);h.fillText('B',R0+10,B-14);
+h.textAlign='center';h.font='12px sans-serif';h.fillStyle=C.mut;h.fillText('검류계 바늘 '+(needle*180/PI).toFixed(0)+'°',R0,M+60)}
+function drawChart(){hist.push([phiV/(N*S),I]);const w=W2;while(hist.length>w-8)hist.shift();k.clearRect(0,0,w,100);
+k.strokeStyle=C.bd;k.lineWidth=1;k.beginPath();k.moveTo(0,50);k.lineTo(w,50);k.stroke();
+const pl=(i,col,f)=>{k.strokeStyle=col;k.lineWidth=2;k.beginPath();hist.forEach((p,j)=>{const y=50-f(p[i]);j?k.lineTo(j+4,y):k.moveTo(j+4,y)});k.stroke()};
+pl(0,C.S,x=>Math.max(-44,Math.min(44,x*40)));pl(1,C.cur,x=>Math.max(-44,Math.min(44,x/6*40)));
+k.font='11px sans-serif';k.textAlign='left';k.fillStyle=C.S;k.fillText('Φ',6,12);k.fillStyle=C.cur;k.fillText('I',22,12)}
+let last=performance.now();
+function frame(t){const dt=Math.min(.05,Math.max(.004,(t-last)/1000));last=t;
+if(autoV&&!drag){tAuto+=dt;mag.y=H/2+Math.sin(tAuto*2.2)*A*2.8}
+if(autoS&&!(drag&&drag.m=='r')){mag.th=(mag.th+dt*2)%(2*PI);syncAng()}
+const p=phi();if(prevPhi===null)prevPhi=p;const emf=-(p-prevPhi)/dt;prevPhi=p;
+emfS+=(emf-emfS)*(1-Math.exp(-dt/.06));phiV=p;I=emfS/80;
+const tg=Math.tanh(I/3)*65*PI/180;nvel+=(-180*(needle-tg)-18*nvel)*dt;needle+=nvel*dt;
+drawMain();drawCircuit(dt);drawChart();info();requestAnimationFrame(frame)}
+function set(id,t){const e=q(id);if(e.textContent!==t)e.textContent=t}
+function info(){const a=Math.abs(I);
+set('dPhi',(Math.abs(phiV)<.5?'거의 0':(phiV>0?'위쪽(+)으로 관통 ':'아래쪽(−)으로 관통 ')+phiV.toFixed(1)));
+set('dI',I.toFixed(2)+' mA ('+(a<.08?'없음':I>0?'+ 방향':'− 방향')+')');
+if(a<.08){set('dDir','전류 없음 — 자속이 변하지 않아요');set('dWire','-');set('dCoil','-');set('dInd','없음');set('dLenz','자석이 멈춰 있거나 자속 변화가 0이면 유도 전류가 생기지 않습니다.')}
+else if(I>0){set('dDir','검류계 안에서 A → B, 바늘 오른쪽(+) ▶');set('dWire','코일 위 단자 A → 검류계 → 아래 단자 B');set('dCoil','아래 B에서 들어와 위로 감겨 올라감 (위에서 보면 반시계)');set('dInd','위쪽 ↑');set('dLenz','위쪽 방향 자속이 줄어들고 있어요(또는 아래쪽 자속이 늘어남). 코일이 이 변화를 막으려고 위쪽 자기장을 만듭니다.')}
+else{set('dDir','검류계 안에서 B → A, 바늘 왼쪽(−) ◀');set('dWire','코일 아래 단자 B → 검류계 → 위 단자 A');set('dCoil','위 A에서 들어와 아래로 감겨 내려감 (위에서 보면 시계)');set('dInd','아래쪽 ↓');set('dLenz','위쪽 방향 자속이 늘어나고 있어요(또는 아래쪽 자속이 줄어듦). 코일이 이 변화를 막으려고 아래쪽 자기장을 만듭니다.')}}
+function pt(e){const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
+cv.onpointerdown=e=>{const[x,y]=pt(e),hd=mag.L/2+24,hx=mag.x+Math.sin(mag.th)*hd,hy=mag.y-Math.cos(mag.th)*hd;
+if(Math.hypot(x-hx,y-hy)<26)drag={m:'r'};else if(Math.hypot(x-mag.x,y-mag.y)<mag.L/2+14)drag={m:'m',dx:mag.x-x,dy:mag.y-y};else{drag={m:'m',dx:0,dy:0};mag.x=x;mag.y=y;clampMag()}
+cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!drag)return;const[x,y]=pt(e);if(drag.m=='m'){mag.x=x+drag.dx;mag.y=y+drag.dy;clampMag()}else{mag.th=Math.atan2(x-mag.x,-(y-mag.y));if(mag.th<0)mag.th+=2*PI;syncAng()}};
+cv.onpointerup=cv.onpointercancel=()=>{drag=null};
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{mag.th=+b.dataset.a*PI/180;syncAng()});
+q('ang').oninput=e=>{mag.th=+e.target.value*PI/180;q('angv').textContent=e.target.value+'°'};
+q('nn').oninput=e=>{N=+e.target.value;q('nv').textContent=N;prevPhi=null};
+q('ss').oninput=e=>{S=+e.target.value;q('sv').textContent=S.toFixed(1);prevPhi=null};
+q('bV').onclick=e=>{autoV=!autoV;e.target.classList.toggle('on',autoV);if(autoV)tAuto=Math.asin(Math.max(-1,Math.min(1,(mag.y-H/2)/(A*2.8))))/2.2};
+q('bS').onclick=e=>{autoS=!autoS;e.target.classList.toggle('on',autoS)};
+q('bF').onclick=e=>{showF=!showF;e.target.classList.toggle('on',showF)};
+q('bR').onclick=()=>reset();
+addEventListener('resize',()=>{const ox=mag.x/W,oy=mag.y/H;fit();mag.x=ox*W;mag.y=oy*H;clampMag()});
+fit();requestAnimationFrame(frame);
+</script></body></html>
